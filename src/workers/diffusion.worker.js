@@ -3,7 +3,7 @@ import { AutoTokenizer, env } from '@huggingface/transformers';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-ort.env.wasm.numThreads = 1;
+ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) : 1;
 ort.env.wasm.proxy = false;
 
 let tokenizer = null;
@@ -288,10 +288,14 @@ self.onmessage = async (event) => {
       let latentOut = new Float32Array(latentLen);
 
       if (isIp2p) {
-        const numSteps = 20;
+        const numSteps = 10;
         const timesteps = [];
         const sigmas = [];
+        const loopStart = performance.now();
         for (let k = 0; k < numSteps; k++) {
+          const avgSec = k > 0 ? (performance.now() - loopStart) / 1000 / k : null;
+          const etaText = avgSec ? ` (~${Math.round(avgSec)}s/step · ~${Math.round(avgSec * (numSteps - k) / 60)}m left)` : "";
+          const modelTag = cfg.id === "diff_magicbrush_int8" ? "MagicBrush" : "InstructPix2Pix";
           const tFloat = 999.0 * (1.0 - k / (numSteps - 1));
           const lo = Math.floor(tFloat);
           const hi = Math.min(999, Math.ceil(tFloat));
@@ -324,7 +328,7 @@ self.onmessage = async (event) => {
           self.postMessage({
             type: 'progress',
             id,
-            stage: `InstructPix2Pix step ${k + 1}/${numSteps}...`,
+            stage: `${modelTag} step ${k + 1}/${numSteps}${etaText}...`,
             percent: Math.round(((k + 1) / numSteps) * 100),
             detail: `Guidance ${guidanceScale.toFixed(1)} | Img ${imgGuidance}`,
           });

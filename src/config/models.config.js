@@ -51,7 +51,7 @@ export const MODEL_CONFIG = {
   imageModels: [
     {
       id: 'diff_magicbrush_int8',
-      label: '1. MagicBrush Euler INT8 (20-Step Edit, ~1.3 GB)',
+      label: '1. MagicBrush Euler INT8 (10-Step Edit, ~1.3 GB)',
       kind: 'diffusion',
       sampler: 'ip2p_euler',
       supportsImg2Img: true,

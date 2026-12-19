@@ -28,11 +28,12 @@ function ortAssetsPlugin() {
     generateBundle() {
       if (!fs.existsSync(ortDist)) return;
       for (const file of fs.readdirSync(ortDist)) {
-        if (/^ort-wasm.*\.(wasm|mjs)$/.test(file)) {
+        const full = path.join(ortDist, file);
+        if (/^ort-wasm.*\.(wasm|mjs)$/.test(file) && fs.statSync(full).size < 25 * 1024 * 1024) {
           this.emitFile({
             type: 'asset',
             fileName: `ort/${file}`,
-            source: fs.readFileSync(path.join(ortDist, file)),
+            source: fs.readFileSync(full),
           });
         }
       }

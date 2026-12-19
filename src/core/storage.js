@@ -18,7 +18,7 @@ export function saveCustomPreset({ label, mode, prompt, styleKey = null }) {
   const existing = getCustomPresets();
   const entry = {
     id: `custom_${Date.now()}`,
-    label: label.trim().slice(0, 60),
+    label: label.trim(),
     mode,
     styleKey,
     prompt: prompt.trim(),

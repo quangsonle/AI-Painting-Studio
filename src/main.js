@@ -137,7 +137,7 @@ async function bootstrap() {
       return;
     }
 
-    const subject = capOut.text.replace(/\n+/g, ' ').slice(0, 120);
+    const subject = capOut.text.replace(/\n+/g, ' ').trim();
     activeMode = 'diffusion';
     progress.start(`Step 2/2: Painting "${subject}"...`);
 
@@ -212,7 +212,7 @@ async function bootstrap() {
           return;
         }
         const saveMode = mode === 'auto' ? gate.route : mode;
-        const label = window.prompt('Name this preset button:', text.slice(0, 48));
+        const label = window.prompt('Name this preset button:', text.trim());
         if (!label) return;
         saveCustomPreset({ label, mode: saveMode, prompt: text });
         refreshFn(getAllPresets());

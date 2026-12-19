@@ -96,7 +96,7 @@ self.onmessage = async (event) => {
   const { id, prompt, needRoute = false } = event.data;
   const clean = (prompt || '').trim();
 
-  if (!clean || clean.length < 2) {
+  if (!clean) {
     self.postMessage({ type: 'done', id, ok: false, reason: 'Please enter a prompt first.' });
     return;
   }

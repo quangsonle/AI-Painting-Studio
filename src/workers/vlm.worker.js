@@ -171,7 +171,7 @@ self.onmessage = async (event) => {
       const useGreedy = Boolean(rawPrompt || routerMode);
       const outputs = await model.generate({
         ...inputs,
-        max_new_tokens: routerMode ? 14 : rawPrompt ? 65 : 160,
+        max_new_tokens: 2048,
         do_sample: !useGreedy,
         temperature: useGreedy ? undefined : 0.65,
         top_p: useGreedy ? undefined : 0.9,

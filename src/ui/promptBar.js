@@ -148,6 +148,9 @@ export function renderPromptBar(
 
     const input = container.querySelector('#custom-prompt');
     input.value = prevText;
+    const autoResize = () => { input.style.height = 'auto'; input.style.height = `${Math.max(54, input.scrollHeight)}px`; };
+    input.addEventListener('input', autoResize);
+    autoResize();
 
     container.querySelector('#vlm-model-select').addEventListener('change', (e) => {
       selectedVlm = e.target.value;

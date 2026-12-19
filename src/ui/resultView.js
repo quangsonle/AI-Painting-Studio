@@ -45,31 +45,38 @@ export function renderResultView(container) {
   function saveTextCard(dataUrl, reviewText) {
     const img = new Image();
     img.onload = () => {
+      const cardW = 600;
+      const imgH = Math.round((img.height / img.width) * 512) || 512;
+      const probe = document.createElement('canvas').getContext('2d');
+      probe.font = '16px system-ui, sans-serif';
+
+      const lines = [];
+      for (const para of reviewText.split('\n')) {
+        let line = '';
+        for (const word of para.split(/\s+/)) {
+          if (!word) continue;
+          const test = line ? `${line} ${word}` : word;
+          if (probe.measureText(test).width > 512) {
+            if (line) lines.push(line);
+            line = word;
+          } else {
+            line = test;
+          }
+        }
+        lines.push(line);
+      }
+
+      const textStartY = 24 + imgH + 32;
       const out = document.createElement('canvas');
-      out.width = 600;
-      out.height = 820;
+      out.width = cardW;
+      out.height = textStartY + lines.length * 22 + 28;
       const ctx = out.getContext('2d');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, out.width, out.height);
-      ctx.drawImage(img, 44, 24, 512, 512);
+      ctx.drawImage(img, 44, 24, 512, imgH);
       ctx.fillStyle = '#111827';
       ctx.font = '16px system-ui, sans-serif';
-
-      const words = reviewText.split(/\s+/);
-      let line = '';
-      let y = 568;
-      for (const word of words) {
-        const test = line ? `${line} ${word}` : word;
-        if (ctx.measureText(test).width > 512) {
-          ctx.fillText(line, 44, y);
-          line = word;
-          y += 22;
-          if (y > 795) break;
-        } else {
-          line = test;
-        }
-      }
-      if (line && y <= 795) ctx.fillText(line, 44, y);
+      lines.forEach((ln, idx) => ctx.fillText(ln, 44, textStartY + idx * 22));
       triggerCanvasDownload(out, `ai-paint-review-${Date.now()}.png`);
     };
     img.src = dataUrl;

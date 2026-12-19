@@ -1,0 +1,2 @@
+assets/ort-wasm-simd-threaded.asyncify-*.wasm
+assets/ort-wasm-simd-threaded.jsep-*.wasm

@@ -5,6 +5,7 @@ import path from 'node:path';
 const repoName = process.env.GITHUB_REPOSITORY?.split('/')[1];
 const isUserSite = repoName?.endsWith('.github.io');
 const base = repoName && !isUserSite ? `/${repoName}/` : '/';
+const CF_MAX_BYTES = 25 * 1024 * 1024;
 
 function ortAssetsPlugin() {
   const ortDist = path.resolve('node_modules/onnxruntime-web/dist');
@@ -29,12 +30,23 @@ function ortAssetsPlugin() {
       if (!fs.existsSync(ortDist)) return;
       for (const file of fs.readdirSync(ortDist)) {
         const full = path.join(ortDist, file);
-        if (/^ort-wasm.*\.(wasm|mjs)$/.test(file) && fs.statSync(full).size < 25 * 1024 * 1024) {
+        if (/^ort-wasm.*\.(wasm|mjs)$/.test(file) && fs.statSync(full).size < CF_MAX_BYTES) {
           this.emitFile({
             type: 'asset',
             fileName: `ort/${file}`,
             source: fs.readFileSync(full),
           });
+        }
+      }
+    },
+    closeBundle() {
+      const assetsDir = path.resolve('dist/assets');
+      if (!fs.existsSync(assetsDir)) return;
+      for (const file of fs.readdirSync(assetsDir)) {
+        const full = path.join(assetsDir, file);
+        if (file.endsWith('.wasm') && fs.statSync(full).size >= CF_MAX_BYTES) {
+          fs.unlinkSync(full);
+          console.log(`Removed >25 MiB asset from dist/assets: ${file}`);
         }
       }
     },

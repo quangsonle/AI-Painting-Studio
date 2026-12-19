@@ -34,6 +34,7 @@ export async function inspectCachedModels(caps) {
     }
   }
   usableRepos.add(MODEL_CONFIG.gatekeeper.routerModel);
+  usableRepos.add(MODEL_CONFIG.gatekeeper.safetyModel);
 
   let usedMB = null;
   let freeMB = null;

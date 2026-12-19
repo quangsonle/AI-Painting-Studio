@@ -1,6 +1,7 @@
 export const MODEL_CONFIG = {
   gatekeeper: {
-    routerModel: 'Xenova/nli-deberta-v3-small',
+    routerModel: 'Xenova/bge-small-en-v1.5',
+    safetyModel: 'Xenova/toxic-bert',
   },
   vlmModels: [
     {

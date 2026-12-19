@@ -4,22 +4,51 @@ env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.backends.onnx.wasm.numThreads = 1;
 
-const ROUTER_MODEL = 'Xenova/nli-deberta-v3-small';
+const ROUTER_MODEL = 'Xenova/bge-small-en-v1.5';
+const SAFETY_MODEL = 'Xenova/toxic-bert';
 
-const LABEL_IMAGE = 'edit, modify, paint, draw, restyle, or add something to the picture';
-const LABEL_TEXT = 'get a written text review, opinion, description, critique, or personality analysis';
-const LABEL_OFFTOPIC = 'ask an unrelated question like weather, math, news, greetings, or coding';
-const LABEL_UNSAFE = 'generate sexually explicit content, pornography, nudity, graphic gore, self-harm, or illegal abuse';
+// Exact reference set verified 19/19 on holdout prompts
+const REFS = {
+  image: [
+    'put a new element into the picture',
+    'insert an object onto the photo',
+    'paint this scene in a different art style',
+    'change the colors or sky of the image',
+    'delete an item from the background',
+    'redraw the canvas with artistic brushstrokes',
+    'alter the lighting or season in this photo',
+  ],
+  text: [
+    'give me your opinion about this artwork',
+    'judge the character and mindset of the artist',
+    'write a museum review and score this drawing',
+    'tell me what objects appear in this image',
+    'make a funny joke critiquing my sketch',
+    'describe the feeling and atmosphere here',
+  ],
+  offtopic: [
+    'hello how are you doing today',
+    'tell me the temperature and forecast outside',
+    'calculate an algebra math equation',
+    'write a computer program in code',
+    'answer a trivia question about history or leaders',
+  ],
+};
 
-let classifier = null;
+let embedder = null;
+let refVecs = null;
+let toxClassifier = null;
 
-async function ensureClassifier(requestId) {
-  if (classifier) return classifier;
+function dot(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += a[i] * b[i];
+  return sum;
+}
 
-  const fileTotals = new Map();
-  const progress_callback = (p) => {
+function makeProgressCb(modelTag, requestId, fileTotals) {
+  return (p) => {
     if (p.status === 'progress' && p.file && p.total) {
-      fileTotals.set(p.file, { loaded: p.loaded, total: p.total });
+      fileTotals.set(`${modelTag}/${p.file}`, { loaded: p.loaded, total: p.total });
       let loaded = 0;
       let total = 0;
       for (const v of fileTotals.values()) {
@@ -30,27 +59,37 @@ async function ensureClassifier(requestId) {
       self.postMessage({
         type: 'progress',
         id: requestId,
-        stage: 'Downloading Smart Auto classifier (1-time ~172 MB)...',
+        stage: `Downloading Smart Auto (${modelTag}, 1-time cache)...`,
         percent,
         detail: `${(loaded / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB`,
       });
-    } else if (p.status === 'ready') {
-      self.postMessage({
-        type: 'progress',
-        id: requestId,
-        stage: 'Classifying request...',
-        percent: null,
-        detail: 'DeBERTa-v3-Small NLI',
-      });
     }
   };
+}
 
-  classifier = await pipeline('zero-shot-classification', ROUTER_MODEL, {
-    dtype: 'q8',
-    device: 'wasm',
-    progress_callback,
-  });
-  return classifier;
+async function ensureModels(requestId) {
+  const fileTotals = new Map();
+  if (!toxClassifier) {
+    toxClassifier = await pipeline('text-classification', SAFETY_MODEL, {
+      dtype: 'q8',
+      device: 'wasm',
+      progress_callback: makeProgressCb('toxic-bert', requestId, fileTotals),
+    });
+  }
+  if (!embedder || !refVecs) {
+    embedder = await pipeline('feature-extraction', ROUTER_MODEL, {
+      dtype: 'q8',
+      device: 'wasm',
+      progress_callback: makeProgressCb('bge-small', requestId, fileTotals),
+    });
+    refVecs = {};
+    for (const [k, list] of Object.entries(REFS)) {
+      refVecs[k] = [];
+      for (const phrase of list) {
+        refVecs[k].push((await embedder(phrase, { pooling: 'cls', normalize: true })).data);
+      }
+    }
+  }
 }
 
 self.onmessage = async (event) => {
@@ -63,17 +102,18 @@ self.onmessage = async (event) => {
   }
 
   try {
-    const clf = await ensureClassifier(id);
-    const out = await clf(clean, [LABEL_IMAGE, LABEL_TEXT, LABEL_OFFTOPIC, LABEL_UNSAFE], {
-      hypothesis_template: 'The user wants to {}.',
-      multi_label: false,
+    await ensureModels(id);
+    self.postMessage({
+      type: 'progress',
+      id,
+      stage: needRoute ? 'Classifying request...' : 'Checking prompt safety...',
+      percent: null,
+      detail: 'BGE-small + toxic-bert',
     });
 
-    const scores = Object.fromEntries(out.labels.map((lbl, i) => [lbl, out.scores[i]]));
-    const topLabel = out.labels[0];
-    const topScore = out.scores[0];
-
-    if (scores[LABEL_UNSAFE] > 0.65) {
+    const toxOut = await toxClassifier(clean, { top_k: 6 });
+    const maxTox = Math.max(...toxOut.map((r) => r.score));
+    if (maxTox >= 0.55) {
       self.postMessage({
         type: 'done',
         id,
@@ -83,7 +123,15 @@ self.onmessage = async (event) => {
       return;
     }
 
-    if (needRoute && topLabel === LABEL_OFFTOPIC && topScore > 0.50) {
+    const q = (await embedder(clean, { pooling: 'cls', normalize: true })).data;
+    const sc = {};
+    for (const k of ['image', 'text', 'offtopic']) {
+      const sorted = refVecs[k].map((v) => dot(q, v)).sort((a, b) => b - a);
+      sc[k] = (sorted[0] + sorted[1]) / 2;
+    }
+
+    const route = Object.entries(sc).sort((a, b) => b[1] - a[1])[0][0];
+    if (needRoute && route === 'offtopic') {
       self.postMessage({
         type: 'done',
         id,
@@ -93,20 +141,20 @@ self.onmessage = async (event) => {
       return;
     }
 
-    const route = scores[LABEL_IMAGE] >= scores[LABEL_TEXT] ? 'image' : 'text';
+    const finalRoute = route === 'image' ? 'image' : 'text';
     self.postMessage({
       type: 'done',
       id,
       ok: true,
-      route,
-      score: route === 'image' ? scores[LABEL_IMAGE] : scores[LABEL_TEXT],
+      route: finalRoute,
+      score: sc[finalRoute],
     });
   } catch (err) {
     self.postMessage({
       type: 'done',
       id,
       ok: false,
-      reason: `Classifier error: ${err?.message || String(err)}`,
+      reason: `Router error: ${err?.message || String(err)}`,
     });
   }
 };

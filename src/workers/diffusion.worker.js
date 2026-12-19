@@ -5,6 +5,9 @@ env.useBrowserCache = true;
 
 let ort = null;
 let ortKind = null;
+let tokenizer = null;
+let cachedUnet = null;
+let cachedUnetId = null;
 
 async function getOrt(useWebGPU, ortWasmPath) {
   const want = useWebGPU ? 'webgpu' : 'wasm';
@@ -15,7 +18,7 @@ async function getOrt(useWebGPU, ortWasmPath) {
     ortKind = want;
   }
   const threads = self.crossOriginIsolated
-    ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1))
+    ? Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1))
     : 1;
   if (want === 'webgpu') {
     const ver = ort.env.versions?.common;
@@ -30,10 +33,6 @@ async function getOrt(useWebGPU, ortWasmPath) {
   ort.env.wasm.proxy = false;
   return ort;
 }
-
-let tokenizer = null;
-let cachedUnet = null;
-let cachedUnetId = null;
 
 function buildAlphasCumprod() {
   const arr = new Float32Array(1000);
@@ -235,11 +234,12 @@ self.onmessage = async (event) => {
     let txtSession = null;
     let encSession = null;
     let vaeSession = null;
-    const ep = useWebGPU ? ['webgpu', 'wasm'] : ['wasm'];
-    const skipCache = Boolean(cfg.skipCache);
 
     try {
       ort = await getOrt(useWebGPU, ortWasmPath);
+      const ep = useWebGPU ? ['webgpu', 'wasm'] : ['wasm'];
+      const skipCache = Boolean(cfg.skipCache);
+
       if (!tokenizer) {
         self.postMessage({ type: 'progress', id, stage: 'Loading prompt tokenizer...', percent: null, detail: '' });
         tokenizer = await AutoTokenizer.from_pretrained(cfg.tokenizerId);
@@ -316,11 +316,7 @@ self.onmessage = async (event) => {
         const numSteps = 10;
         const timesteps = [];
         const sigmas = [];
-        const loopStart = performance.now();
         for (let k = 0; k < numSteps; k++) {
-          const avgSec = k > 0 ? (performance.now() - loopStart) / 1000 / k : null;
-          const etaText = avgSec ? ` (~${Math.round(avgSec)}s/step · ~${Math.round(avgSec * (numSteps - k) / 60)}m left)` : "";
-          const modelTag = cfg.id === "diff_magicbrush_int8" ? "MagicBrush" : "InstructPix2Pix";
           const tFloat = 999.0 * (1.0 - k / (numSteps - 1));
           const lo = Math.floor(tFloat);
           const hi = Math.min(999, Math.ceil(tFloat));
@@ -334,6 +330,7 @@ self.onmessage = async (event) => {
 
         const guidanceScale = 5.0 + clampedStrength * 4.5;
         const imgGuidance = Math.max(1.05, 2.0 - clampedStrength * 0.95);
+        const modelTag = cfg.id === 'diff_magicbrush_int8' ? 'MagicBrush' : 'InstructPix2Pix';
 
         let lat = randn(latentLen);
         const initSigma = sigmas[0];
@@ -345,17 +342,22 @@ self.onmessage = async (event) => {
         sampleText.set(initLatents, latentLen);
         sampleUncond.set(zeros, latentLen);
 
+        const loopStart = performance.now();
         for (let k = 0; k < numSteps; k++) {
           const t = timesteps[k];
           const sFrom = sigmas[k];
           const sTo = sigmas[k + 1];
+          const avgSec = k > 0 ? (performance.now() - loopStart) / 1000 / k : null;
+          const etaText = avgSec
+            ? ` (~${Math.round(avgSec)}s/step · ~${Math.max(1, Math.round((avgSec * (numSteps - k)) / 60))}m left)`
+            : '';
 
           self.postMessage({
             type: 'progress',
             id,
             stage: `${modelTag} step ${k + 1}/${numSteps}${etaText}...`,
             percent: Math.round(((k + 1) / numSteps) * 100),
-            detail: `Guidance ${guidanceScale.toFixed(1)} | Img ${imgGuidance}`,
+            detail: `Guidance ${guidanceScale.toFixed(1)} | Img ${imgGuidance.toFixed(2)} | Threads: ${ort.env.wasm.numThreads}`,
           });
 
           const scaleDiv = Math.sqrt(sFrom * sFrom + 1.0);

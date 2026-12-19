@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.DS_Store
+.venv-export/
+image_model/
+image_model_old/
+exported-*/
+local-weights/
+*.safetensors
+*.bin
+*.zip
+diag_*.png
+koper.jpg

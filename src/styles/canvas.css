@@ -1,0 +1,17 @@
+.canvas-stage {
+  position: relative;
+  width: 512px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  background: #ffffff;
+  border: 2px solid #d1d5db;
+  border-radius: 8px;
+  overflow: hidden;
+  touch-action: none;
+}
+.canvas-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}

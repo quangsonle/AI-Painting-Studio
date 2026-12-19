@@ -1,10 +1,35 @@
-import * as ort from 'onnxruntime-web';
 import { AutoTokenizer, env } from '@huggingface/transformers';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true;
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1)) : 1;
-ort.env.wasm.proxy = false;
+
+let ort = null;
+let ortKind = null;
+
+async function getOrt(useWebGPU, ortWasmPath) {
+  const want = useWebGPU ? 'webgpu' : 'wasm';
+  if (!ort || ortKind !== want) {
+    ort = want === 'webgpu'
+      ? await import('onnxruntime-web/webgpu')
+      : await import('onnxruntime-web/wasm');
+    ortKind = want;
+  }
+  const threads = self.crossOriginIsolated
+    ? Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 2) - 1))
+    : 1;
+  if (want === 'webgpu') {
+    const ver = ort.env.versions?.common;
+    ort.env.wasm.wasmPaths = ver
+      ? `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ver}/dist/`
+      : ortWasmPath;
+    ort.env.wasm.numThreads = ver ? 1 : threads;
+  } else {
+    ort.env.wasm.wasmPaths = ortWasmPath;
+    ort.env.wasm.numThreads = threads;
+  }
+  ort.env.wasm.proxy = false;
+  return ort;
+}
 
 let tokenizer = null;
 let cachedUnet = null;
@@ -214,7 +239,7 @@ self.onmessage = async (event) => {
     const skipCache = Boolean(cfg.skipCache);
 
     try {
-      if (ortWasmPath) ort.env.wasm.wasmPaths = ortWasmPath;
+      ort = await getOrt(useWebGPU, ortWasmPath);
       if (!tokenizer) {
         self.postMessage({ type: 'progress', id, stage: 'Loading prompt tokenizer...', percent: null, detail: '' });
         tokenizer = await AutoTokenizer.from_pretrained(cfg.tokenizerId);

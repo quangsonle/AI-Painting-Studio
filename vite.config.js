@@ -95,6 +95,6 @@ export default defineConfig({
   base,
   worker: { format: 'es' },
   assetsInclude: ['**/*.onnx'],
-  optimizeDeps: { exclude: ['onnxruntime-web'] },
+  optimizeDeps: { exclude: ['onnxruntime-web', 'onnxruntime-web/wasm', 'onnxruntime-web/webgpu'] },
   plugins: [ortAssetsPlugin(), localImageModelPlugin()],
 });

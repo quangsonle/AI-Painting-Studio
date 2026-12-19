@@ -148,3 +148,6 @@ textarea#custom-prompt {
   font-size: 0.9rem;
   resize: vertical;
 }
+.fit-group { display: inline-flex; gap: 0; }
+.fit-group button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.fit-group button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; }

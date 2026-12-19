@@ -11,6 +11,10 @@ export function renderToolbar(container, engine) {
       <button id="btn-redo">Redo</button>
       <button id="btn-clear">Clear</button>
       <label class="action-btn">Upload Image <input type="file" id="img-upload" accept="image/*" hidden /></label>
+      <span class="fit-group" title="Fill uses 100% of 512x512 sharpness (crops sides); Fit keeps full photo and mirror-pads margins internally for AI">
+        <button data-fit="fill" class="active">Fill</button>
+        <button data-fit="fit">Fit</button>
+      </span>
       <button id="btn-save-drawing">Save Drawing</button>
     </div>
   `;
@@ -20,6 +24,14 @@ export function renderToolbar(container, engine) {
       container.querySelectorAll('[data-tool]').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       engine.setTool(btn.dataset.tool);
+    });
+  });
+
+  container.querySelectorAll('[data-fit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      container.querySelectorAll('[data-fit]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      engine.setFitMode(btn.dataset.fit);
     });
   });
 

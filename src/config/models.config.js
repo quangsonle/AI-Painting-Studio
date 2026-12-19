@@ -58,8 +58,8 @@ export const MODEL_CONFIG = {
       requiresGPU: false,
       tokenizerId: 'Xenova/clip-vit-large-patch14',
       padZero: false,
-      // Replace YOUR_HF_USERNAME/magicbrush-onnx-int8 after running Step 2 below
-      hfBaseUrl: 'https://huggingface.co/YOUR_HF_USERNAME/magicbrush-onnx-int8/resolve/main',
+      // Replace abcdcadb/magicbrush-onnx-int8 after running Step 2 below
+      hfBaseUrl: 'https://huggingface.co/abcdcadb/magicbrush-onnx-int8/resolve/main',
       localBasePath: 'image_model',
       unetDataName: 'model_int8.onnx.data',
       files: {

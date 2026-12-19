@@ -6,6 +6,7 @@ import { MODEL_CONFIG } from './config/models.config.js';
 import { detectCapabilities } from './core/capability.js';
 import { getAllPresets, saveCustomPreset } from './core/storage.js';
 import { initCanvasEngine } from './canvas/canvasEngine.js';
+import { cropImageData } from './canvas/imageUtils.js';
 import { checkPromptAndImage, cancelGatekeeper } from './ai/gatekeeperClient.js';
 import { runVlmReview, cancelVlm } from './ai/vlmClient.js';
 import { runDiffusionPaint, cancelDiffusion } from './ai/diffusionClient.js';
@@ -62,21 +63,21 @@ async function bootstrap() {
     let streamPre = null;
     const out = await runVlmReview({
       prompt: promptText,
-      imageData: snap.imageData,
-      canvas: snap.canvas,
+      imageData: snap.cleanImageData,
+      canvas: snap.cleanCanvas,
       vlmId,
       hasRealGPU: caps.hasRealGPU,
       hasFP16: caps.hasFP16,
       onProgress: (p) => progress.update(p),
       onToken: (t) => {
         progress.update({ stage: t.stage, percent: null, detail: 'Writing response...' });
-        if (!streamPre) streamPre = results.showMessage(t.text, false, snap.dataUrl);
+        if (!streamPre) streamPre = results.showMessage(t.text, false, snap.cleanDataUrl);
         else streamPre.textContent = t.text;
       },
     });
     progress.stop();
     if (!out.ok) results.showMessage(out.error || 'Review failed.', true);
-    else results.showMessage(out.text, false, snap.dataUrl);
+    else results.showMessage(out.text, false, snap.cleanDataUrl);
   }
 
   async function runImageGenerator(promptText, snap) {
@@ -92,7 +93,7 @@ async function bootstrap() {
       const diffOut = await runDiffusionPaint({
         diffusionId: imgMeta.id,
         prompt: promptText,
-        imageData: snap.imageData,
+        imageData: snap.aiImageData,
         strength,
         localFiles,
         hasServerImageModel: caps.hasServerImageModel,
@@ -102,9 +103,10 @@ async function bootstrap() {
       progress.stop();
       if (!diffOut.ok) results.showMessage(diffOut.error || 'Image generation failed.', true);
       else {
+        const finalAfter = cropImageData(diffOut.imageData, snap.cropRect);
         results.showStyledImage({
-          beforeImageData: snap.imageData,
-          afterImageData: diffOut.imageData,
+          beforeImageData: snap.cleanImageData,
+          afterImageData: finalAfter,
           note: diffOut.note,
           styleKey: imgMeta.id,
         });
@@ -121,8 +123,8 @@ async function bootstrap() {
     const capOut = await runVlmReview({
       prompt: 'In plain English, describe ONLY the main subject and scenery in this picture in 12 words or less.',
       rawPrompt: true,
-      imageData: snap.imageData,
-      canvas: snap.canvas,
+      imageData: snap.cleanImageData,
+      canvas: snap.cleanCanvas,
       vlmId: safeVlmId,
       hasRealGPU: caps.hasRealGPU,
       hasFP16: caps.hasFP16,
@@ -150,7 +152,7 @@ async function bootstrap() {
     if (!diffOut.ok) results.showMessage(diffOut.error || 'Image generation failed.', true);
     else {
       results.showStyledImage({
-        beforeImageData: snap.imageData,
+        beforeImageData: snap.cleanImageData,
         afterImageData: diffOut.imageData,
         note: `${diffOut.note} (Subject: "${subject}")`,
         styleKey: imgMeta.id,
@@ -164,7 +166,7 @@ async function bootstrap() {
     progress.start(mode === 'auto' ? 'Smart Auto classifying request...' : 'Checking safety...');
     try {
       const snap = engine.exportFlattened(512);
-      const gate = await checkPromptAndImage(promptText, snap.imageData, {
+      const gate = await checkPromptAndImage(promptText, snap.cleanImageData, {
         needRoute: mode === 'auto',
         onProgress: (p) => progress.update(p),
       });

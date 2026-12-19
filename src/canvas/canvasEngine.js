@@ -1,4 +1,4 @@
-import { getBrushMaskData, getFlattenedImageData } from './imageUtils.js';
+import { exportCanvasPack } from './imageUtils.js';
 
 export function initCanvasEngine(bgCanvas, drawCanvas) {
   const bgCtx = bgCanvas.getContext('2d');
@@ -11,10 +11,43 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
     tool: 'brush',
     color: '#1f2937',
     size: 6,
+    fitMode: 'fill', // 'fill' = sharpest 512x512 native crop; 'fit' = full photo + mirror-pad AI
+    bgImage: null,
+    bgUrl: null,
+    photoRect: null,
     drawing: false,
     history: [drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height)],
     historyIdx: 0,
   };
+
+  function drawBackground() {
+    const cw = bgCanvas.width;
+    const ch = bgCanvas.height;
+    bgCtx.fillStyle = '#ffffff';
+    bgCtx.fillRect(0, 0, cw, ch);
+
+    if (!state.bgImage) {
+      state.photoRect = null;
+      return;
+    }
+
+    const img = state.bgImage;
+    if (state.fitMode === 'fill') {
+      const scale = Math.max(cw / img.width, ch / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      bgCtx.drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+      state.photoRect = { x: 0, y: 0, w: cw, h: ch };
+    } else {
+      const scale = Math.min(cw / img.width, ch / img.height);
+      const dw = Math.round(img.width * scale);
+      const dh = Math.round(img.height * scale);
+      const dx = Math.round((cw - dw) / 2);
+      const dy = Math.round((ch - dh) / 2);
+      bgCtx.drawImage(img, dx, dy, dw, dh);
+      state.photoRect = { x: dx, y: dy, w: dw, h: dh };
+    }
+  }
 
   function pushSnapshot() {
     state.history = state.history.slice(0, state.historyIdx + 1);
@@ -25,11 +58,9 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
 
   function getPos(e) {
     const rect = drawCanvas.getBoundingClientRect();
-    const scaleX = drawCanvas.width / rect.width;
-    const scaleY = drawCanvas.height / rect.height;
     return {
-      x: (e.clientX - rect.left) * scaleX,
-      y: (e.clientY - rect.top) * scaleY,
+      x: (e.clientX - rect.left) * (drawCanvas.width / rect.width),
+      y: (e.clientY - rect.top) * (drawCanvas.height / rect.height),
     };
   }
 
@@ -63,13 +94,8 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
   drawCanvas.addEventListener('pointercancel', endStroke);
 
   function downloadDrawing() {
-    const out = document.createElement('canvas');
-    out.width = bgCanvas.width;
-    out.height = bgCanvas.height;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(bgCanvas, 0, 0);
-    ctx.drawImage(drawCanvas, 0, 0);
-    out.toBlob((blob) => {
+    const pack = exportCanvasPack(bgCanvas, drawCanvas, state.photoRect, 512);
+    pack.cleanCanvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -84,6 +110,10 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
     setTool: (tool) => { state.tool = tool; },
     setColor: (color) => { state.color = color; },
     setSize: (size) => { state.size = Number(size); },
+    setFitMode: (mode) => {
+      state.fitMode = mode === 'fit' ? 'fit' : 'fill';
+      drawBackground();
+    },
     undo: () => {
       if (state.historyIdx > 0) {
         state.historyIdx -= 1;
@@ -97,27 +127,28 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
       }
     },
     clearAll: () => {
-      bgCtx.fillStyle = '#ffffff';
-      bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+      if (state.bgUrl) {
+        URL.revokeObjectURL(state.bgUrl);
+        state.bgUrl = null;
+      }
+      state.bgImage = null;
+      state.photoRect = null;
+      drawBackground();
       drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
       pushSnapshot();
     },
     loadBackgroundImage: (file) => {
+      if (state.bgUrl) URL.revokeObjectURL(state.bgUrl);
       const url = URL.createObjectURL(file);
+      state.bgUrl = url;
       const img = new Image();
       img.onload = () => {
-        bgCtx.fillStyle = '#ffffff';
-        bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
-        const scale = Math.min(bgCanvas.width / img.width, bgCanvas.height / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        bgCtx.drawImage(img, (bgCanvas.width - w) / 2, (bgCanvas.height - h) / 2, w, h);
-        URL.revokeObjectURL(url);
+        state.bgImage = img;
+        drawBackground();
       };
       img.src = url;
     },
     downloadDrawing,
-    exportFlattened: (maxSize = 512) => getFlattenedImageData(bgCanvas, drawCanvas, maxSize),
-    exportMask: (maxSize = 512) => getBrushMaskData(drawCanvas, maxSize),
+    exportFlattened: (maxSize = 512) => exportCanvasPack(bgCanvas, drawCanvas, state.photoRect, maxSize),
   };
 }

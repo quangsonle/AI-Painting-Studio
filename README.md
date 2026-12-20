@@ -219,7 +219,7 @@ Try uploading your own photos, sketching over them, mixing prompts with differen
 
 ### Feedback & Suggestions
 
-If you run into any bugs, test it on a WebGPU machine, or have ideas for improving models, speed, or features, please feel free to **open an Issue on GitHub** or **reach out directly via your preferred contact method** — feedback and contributions are warmly welcome.
+If you run into any bugs, test it on a WebGPU machine, or have ideas for improving models, speed, or features, please feel free to **open an Issue on GitHub** or **reach out directly via your preferred contact method** (My email is [gmail](officialquangsonle@gmail.com))— feedback and contributions are warmly welcome.
 
 ---
 
@@ -231,5 +231,5 @@ All model weights remain owned by their respective creators and are subject to t
 - [`HuggingFaceTB/SmolVLM-500M-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM-500M-Instruct), [`HuggingFaceTB/SmolVLM-Instruct`](https://huggingface.co/HuggingFaceTB/SmolVLM-Instruct), and [`onnx-community/FastVLM-0.5B-ONNX`](https://huggingface.co/onnx-community/FastVLM-0.5B-ONNX)
 - [`Xenova/bge-small-en-v1.5`](https://huggingface.co/Xenova/bge-small-en-v1.5) and [`Xenova/toxic-bert`](https://huggingface.co/Xenova/toxic-bert)
 - Optional WebGPU/alternative models referenced in `src/config/models.config.js`: `Qwen2.5-VL-3B-Instruct-ONNX`, `Qwen3-VL-2B-Instruct-ONNX`, `dreamshaper-8-lcm-onnx-webgpu`, `lcm-dreamshaper-starter-onnx`, `sdxs-512-dreamshaper-onnx-webgpu`, and `Fcouprie/sdxs-512-texte-image`.
-- Powered by [`@huggingface/transformers`](https://github.com/huggingface/transformers.js) and [`onnxruntime-web`](https://onnxruntime.ai/).
+
 

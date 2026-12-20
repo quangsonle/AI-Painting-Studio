@@ -151,3 +151,16 @@ textarea#custom-prompt {
 .fit-group { display: inline-flex; gap: 0; }
 .fit-group button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .fit-group button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 0; }
+.adv-drawer {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+}
+.adv-drawer summary { cursor: pointer; font-weight: 600; color: #374151; }
+.adv-grid { display: grid; gap: 8px; margin-top: 8px; }
+.adv-check { display: flex; align-items: center; gap: 6px; color: #374151; cursor: pointer; }
+.adv-sliders { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+.adv-sliders .strength-ctrl { margin-left: 0; }

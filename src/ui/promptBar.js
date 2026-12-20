@@ -17,11 +17,18 @@ export function renderPromptBar(
   let selectedImage = caps.recommended.imageId;
   let selectedMode = 'auto';
   let strength = 0.55;
+  let ignoreCanvas = false;
+  let manualParams = false;
+  let textGuidance = 7.5;
+  let imageLock = 1.48;
   let localModelFiles = null;
   let localFolderName = null;
   let savedHandle = null;
 
   const getEffectiveGPU = () => Boolean(caps.hasRealGPU && computeMode !== 'cpu');
+
+  const derivedGuidance = () => (5.0 + strength * 4.5).toFixed(1);
+  const derivedLock = () => Math.max(1.05, 2.0 - strength * 0.95).toFixed(2);
 
   const getModelLabel = (m) =>
     m.id === 'diff_magicbrush_int8' && caps.serverModelName
@@ -68,12 +75,34 @@ export function renderPromptBar(
     }
   };
 
+  const syncControlStates = () => {
+    container.querySelectorAll('button, select, input, textarea').forEach((el) => {
+      if (el.id === 'btn-run-prompt' || el.id === 'vlm-model-select' || el.id === 'img-model-select') {
+        el.disabled = busy || caps.isIOS;
+      } else if (el.id === 'compute-select') {
+        el.disabled = busy || !caps.hasRealGPU;
+      } else if (el.id === 'strength-slider') {
+        el.disabled = busy || manualParams || ignoreCanvas;
+      } else if (el.id === 'text-guidance-slider') {
+        el.disabled = busy || !manualParams;
+      } else if (el.id === 'image-lock-slider') {
+        el.disabled = busy || !manualParams || ignoreCanvas;
+      } else {
+        el.disabled = busy;
+      }
+    });
+  };
+
   const render = (list, promptOverride = null) => {
     ensureValidSelections();
+    const advOpen = container.querySelector('.adv-drawer')?.open || false;
     const prevText =
       promptOverride !== null
         ? promptOverride
         : container.querySelector('#custom-prompt')?.value ?? localStorage.getItem('ai_paint_draft_prompt_v1') ?? '';
+
+    const dispGuidance = manualParams ? textGuidance.toFixed(1) : derivedGuidance();
+    const dispLock = ignoreCanvas ? '0.00 (off)' : manualParams ? imageLock.toFixed(2) : derivedLock();
 
     container.innerHTML = `
       <div class="preset-chips">
@@ -89,7 +118,7 @@ export function renderPromptBar(
       <div class="model-selectors">
         <label class="model-pick">
           <span>VLM Model (Strongest → Fastest):</span>
-          <select id="vlm-model-select" ${caps.isIOS ? 'disabled' : ''}>
+          <select id="vlm-model-select">
             ${MODEL_CONFIG.vlmModels
               .map((m) => {
                 const disabled = isVlmDisabled(m);
@@ -111,7 +140,7 @@ export function renderPromptBar(
 
         <div class="model-pick">
           <span>Image Generator Model (Strongest → Fastest):</span>
-          <select id="img-model-select" ${caps.isIOS ? 'disabled' : ''}>
+          <select id="img-model-select">
             ${MODEL_CONFIG.imageModels
               .map((m) => {
                 const disabled = isImageDisabled(m);
@@ -160,7 +189,7 @@ export function renderPromptBar(
         </label>
         <label class="strength-ctrl" title="Switch to Force CPU if WebGPU fails or CDN is blocked">
           <span>Compute:</span>
-          <select id="compute-select" ${!caps.hasRealGPU ? 'disabled' : ''}>
+          <select id="compute-select">
             <option value="auto" ${computeMode === 'auto' ? 'selected' : ''}>${caps.hasRealGPU ? 'Auto (GPU)' : 'CPU Only'}</option>
             <option value="cpu" ${computeMode === 'cpu' ? 'selected' : ''}>Force CPU</option>
           </select>
@@ -171,9 +200,33 @@ export function renderPromptBar(
         </label>
       </div>
 
+      <details class="adv-drawer" ${advOpen ? 'open' : ''}>
+        <summary>Advanced AI Params (Blank canvases automatically use text-only zeros mode)</summary>
+        <div class="adv-grid">
+          <label class="adv-check">
+            <input type="checkbox" id="chk-ignore-canvas" ${ignoreCanvas ? 'checked' : ''} />
+            <span>Ignore Canvas (Text-Only / Zeros Mode — vivid full-frame generation even when photo/sketch exists)</span>
+          </label>
+          <label class="adv-check">
+            <input type="checkbox" id="chk-manual-params" ${manualParams ? 'checked' : ''} />
+            <span>Override Edit Strength with Manual Guidance &amp; Image Lock</span>
+          </label>
+          <div class="adv-sliders">
+            <label class="strength-ctrl">
+              <span>Text Guidance: <strong id="tg-val">${dispGuidance}</strong></span>
+              <input id="text-guidance-slider" type="range" min="1.5" max="12.0" step="0.5" value="${manualParams ? textGuidance : derivedGuidance()}" />
+            </label>
+            <label class="strength-ctrl">
+              <span>Image Lock: <strong id="il-val">${dispLock}</strong></span>
+              <input id="image-lock-slider" type="range" min="1.00" max="2.00" step="0.05" value="${manualParams ? imageLock : derivedLock()}" />
+            </label>
+          </div>
+        </div>
+      </details>
+
       <div class="custom-row">
         <textarea id="custom-prompt" rows="2" placeholder="Click a preset above to load it here, or type your own prompt..."></textarea>
-        <button id="btn-run-prompt" class="btn-run-main" ${caps.isIOS ? 'disabled' : ''}>
+        <button id="btn-run-prompt" class="btn-run-main">
           ${caps.isIOS ? 'Desktop Required for AI' : 'Run AI'}
         </button>
         <button id="btn-save-prompt">Save Preset</button>
@@ -264,9 +317,48 @@ export function renderPromptBar(
 
     const strEl = container.querySelector('#strength-slider');
     const strVal = container.querySelector('#strength-val');
+    const tgEl = container.querySelector('#text-guidance-slider');
+    const tgVal = container.querySelector('#tg-val');
+    const ilEl = container.querySelector('#image-lock-slider');
+    const ilVal = container.querySelector('#il-val');
+
     strEl.addEventListener('input', (e) => {
       strength = Number(e.target.value);
       strVal.textContent = strength.toFixed(2);
+      if (!manualParams) {
+        const g = derivedGuidance();
+        const l = derivedLock();
+        tgEl.value = g;
+        tgVal.textContent = g;
+        if (!ignoreCanvas) {
+          ilEl.value = l;
+          ilVal.textContent = l;
+        }
+      }
+    });
+
+    container.querySelector('#chk-ignore-canvas').addEventListener('change', (e) => {
+      ignoreCanvas = e.target.checked;
+      render(list);
+    });
+
+    container.querySelector('#chk-manual-params').addEventListener('change', (e) => {
+      manualParams = e.target.checked;
+      if (manualParams) {
+        textGuidance = Number(tgEl.value);
+        imageLock = Number(ilEl.value);
+      }
+      render(list);
+    });
+
+    tgEl.addEventListener('input', (e) => {
+      textGuidance = Number(e.target.value);
+      tgVal.textContent = textGuidance.toFixed(1);
+    });
+
+    ilEl.addEventListener('input', (e) => {
+      imageLock = Number(e.target.value);
+      ilVal.textContent = imageLock.toFixed(2);
     });
 
     container.querySelectorAll('.chip').forEach((btn) => {
@@ -296,6 +388,8 @@ export function renderPromptBar(
     container.querySelector('#btn-save-prompt').addEventListener('click', () => {
       if (!busy) onSaveCustom(selectedMode, input.value, render);
     });
+
+    syncControlStates();
   };
 
   render(presets);
@@ -307,20 +401,16 @@ export function renderPromptBar(
       imageId: selectedImage,
       mode: selectedMode,
       strength,
+      ignoreCanvas,
+      manualParams,
+      textGuidance,
+      imageLock,
       effectiveGPU: getEffectiveGPU(),
       localFiles: selectedImage === 'diff_magicbrush_int8' ? localModelFiles : null,
     }),
     setBusy: (state) => {
       busy = state;
-      container.querySelectorAll('button, select, input, textarea').forEach((el) => {
-        if (el.id === 'btn-run-prompt' || el.id === 'vlm-model-select' || el.id === 'img-model-select') {
-          el.disabled = state || caps.isIOS;
-        } else if (el.id === 'compute-select') {
-          el.disabled = state || !caps.hasRealGPU;
-        } else {
-          el.disabled = state;
-        }
-      });
+      syncControlStates();
     },
   };
 }

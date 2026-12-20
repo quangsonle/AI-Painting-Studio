@@ -83,6 +83,8 @@ export function exportCanvasPack(bgCanvas, drawCanvas, photoRect, maxSize = 512)
   ctx.drawImage(drawCanvas, 0, 0, maxSize, maxSize);
 
   const flatImageData = ctx.getImageData(0, 0, maxSize, maxSize);
+  const strokeBox = findStrokeBounds(drawCanvas);
+  const isBlank = !photoRect && !strokeBox;
 
   let cropRect = null;
   if (photoRect) {
@@ -92,7 +94,6 @@ export function exportCanvasPack(bgCanvas, drawCanvas, photoRect, maxSize = 512)
       w: Math.max(1, Math.min(maxSize, Math.round(photoRect.w))),
       h: Math.max(1, Math.min(maxSize, Math.round(photoRect.h))),
     };
-    const strokeBox = findStrokeBounds(drawCanvas);
     if (strokeBox) r = unionRects(r, strokeBox, maxSize, maxSize);
     if (r.x !== 0 || r.y !== 0 || r.w !== maxSize || r.h !== maxSize) {
       cropRect = r;
@@ -114,6 +115,7 @@ export function exportCanvasPack(bgCanvas, drawCanvas, photoRect, maxSize = 512)
   return {
     width: maxSize,
     height: maxSize,
+    isBlank,
     cropRect,
     aiImageData,
     cleanImageData,

@@ -81,20 +81,42 @@ async function bootstrap() {
   }
 
   async function runImageGenerator(promptText, snap) {
-    const { vlmId, imageId, strength, effectiveGPU, localFiles } = promptBarApi.getSelections();
+    const {
+      vlmId,
+      imageId,
+      strength,
+      ignoreCanvas,
+      manualParams,
+      textGuidance,
+      imageLock,
+      effectiveGPU,
+      localFiles,
+    } = promptBarApi.getSelections();
+
     const imgMeta = MODEL_CONFIG.imageModels.find((m) => m.id === imageId) || MODEL_CONFIG.imageModels[2];
     const isLocalDisk = Boolean(localFiles) || (imgMeta.id === 'diff_magicbrush_int8' && caps.hasServerImageModel);
 
     if (!(await confirmLargeDownloadIfUncached(imgMeta, { isLocal: isLocalDisk }))) return;
 
-    if (imgMeta.supportsImg2Img && (imgMeta.sampler === 'ip2p_euler' || strength < 1.0)) {
+    const effectiveBlank = Boolean(snap.isBlank || ignoreCanvas);
+
+    if (
+      imgMeta.sampler === 'ip2p_euler' ||
+      effectiveBlank ||
+      (imgMeta.supportsImg2Img && strength < 1.0)
+    ) {
       activeMode = 'diffusion';
-      progress.start(`Editing image with ${imgMeta.label}...`);
+      progress.start(`Painting with ${imgMeta.label}...`);
       const diffOut = await runDiffusionPaint({
         diffusionId: imgMeta.id,
         prompt: promptText,
-        imageData: snap.aiImageData,
-        strength,
+        imageData: effectiveBlank ? null : snap.aiImageData,
+        strength: effectiveBlank ? 1.0 : strength,
+        isBlank: snap.isBlank,
+        ignoreCanvas,
+        manualParams,
+        textGuidance,
+        imageLock,
         localFiles,
         hasServerImageModel: caps.hasServerImageModel,
         hasRealGPU: effectiveGPU,
@@ -103,7 +125,9 @@ async function bootstrap() {
       progress.stop();
       if (!diffOut.ok) results.showMessage(diffOut.error || 'Image generation failed.', true);
       else {
-        const finalAfter = cropImageData(diffOut.imageData, snap.cropRect);
+        const finalAfter = effectiveBlank
+          ? diffOut.imageData
+          : cropImageData(diffOut.imageData, snap.cropRect);
         results.showStyledImage({
           beforeImageData: snap.cleanImageData,
           afterImageData: finalAfter,
@@ -144,6 +168,8 @@ async function bootstrap() {
     const diffOut = await runDiffusionPaint({
       diffusionId: imgMeta.id,
       prompt: `${promptText}, ${subject}, detailed artwork`,
+      manualParams,
+      textGuidance,
       hasServerImageModel: caps.hasServerImageModel,
       hasRealGPU: effectiveGPU,
       onProgress: (p) => progress.update(p),
@@ -178,7 +204,6 @@ async function bootstrap() {
         needRoute: mode === 'auto',
         onProgress: (p) => progress.update(p),
       });
-      // Immediately free gatekeeper WASM heap (~300-450 MB) before loading VLM or MagicBrush
       releaseGatekeeper();
 
       if (!gate.ok) {

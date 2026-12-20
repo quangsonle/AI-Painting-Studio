@@ -70,8 +70,10 @@ async function getBytesFromLocalOrUrl(localFile, url, label, id, skipCache = fal
   let res;
   try {
     res = await fetch(url);
-  } catch (netErr) {
-    throw new Error(`Network error fetching ${label}. Check your connection and open in a standard browser (not an in-app browser like LinkedIn).`);
+  } catch {
+    throw new Error(
+      `Network error fetching ${label}. Check your connection and open in a standard browser (not an in-app browser like LinkedIn).`
+    );
   }
   if (!res.ok) throw new Error(`Failed loading ${label} (HTTP ${res.status})`);
 
@@ -222,6 +224,11 @@ self.onmessage = async (event) => {
     prompt,
     imageData,
     strength = 0.55,
+    isBlank = false,
+    ignoreCanvas = false,
+    manualParams = false,
+    textGuidance = 7.5,
+    imageLock = 1.48,
     cfg,
     localFiles = null,
     ortWasmPath,
@@ -253,6 +260,7 @@ self.onmessage = async (event) => {
 
       const img512 = imageData ? resizeRGBA(imageData, 512, 512) : null;
       const isIp2p = cfg.sampler === 'ip2p_euler';
+      const useZerosMode = Boolean(isBlank || ignoreCanvas);
 
       let txtBytes = await getBytesFromLocalOrUrl(localFiles?.textEncoder, cfg.textEncoder, `${cfg.label} (Text Encoder)`, id, skipCache);
       self.postMessage({ type: 'progress', id, stage: 'Encoding your prompt...', percent: null, detail: ep[0] });
@@ -268,7 +276,7 @@ self.onmessage = async (event) => {
       let initLatents = null;
       const clampedStrength = Math.max(0.15, Math.min(1.0, Number(strength)));
 
-      if ((localFiles?.vaeEncoder || cfg.vaeEncoder) && img512 && (isIp2p || clampedStrength < 1.0)) {
+      if ((localFiles?.vaeEncoder || cfg.vaeEncoder) && img512 && !useZerosMode && (isIp2p || clampedStrength < 1.0)) {
         let encBytes = await getBytesFromLocalOrUrl(localFiles?.vaeEncoder, cfg.vaeEncoder, `${cfg.label} (Image Encoder)`, id, skipCache);
         self.postMessage({ type: 'progress', id, stage: 'Reading your picture...', percent: null, detail: ep[0] });
         encSession = await ort.InferenceSession.create(encBytes, { executionProviders: ep });
@@ -317,6 +325,7 @@ self.onmessage = async (event) => {
       }
 
       let latentOut = new Float32Array(latentLen);
+      let modeNote = '';
 
       if (isIp2p) {
         const numSteps = 10;
@@ -334,18 +343,31 @@ self.onmessage = async (event) => {
         }
         sigmas.push(0.0);
 
-        const guidanceScale = 5.0 + clampedStrength * 4.5;
-        const imgGuidance = Math.max(1.05, 2.0 - clampedStrength * 0.95);
+        const guidanceScale = manualParams
+          ? Number(textGuidance)
+          : useZerosMode
+            ? 7.5
+            : 5.0 + clampedStrength * 4.5;
+        const imgGuidance = useZerosMode
+          ? 1.0
+          : manualParams
+            ? Number(imageLock)
+            : Math.max(1.05, 2.0 - clampedStrength * 0.95);
         const modelTag = cfg.id === 'diff_magicbrush_int8' ? 'MagicBrush' : 'InstructPix2Pix';
+
+        modeNote = useZerosMode
+          ? ` (${ignoreCanvas ? 'Text-only override' : 'Auto blank-canvas zeros'}, Text Guidance ${guidanceScale.toFixed(1)})`
+          : ` (Guidance ${guidanceScale.toFixed(1)}, Image Lock ${imgGuidance.toFixed(2)})`;
 
         let lat = randn(latentLen);
         const initSigma = sigmas[0];
         for (let i = 0; i < latentLen; i++) lat[i] *= initSigma;
 
         const zeros = new Float32Array(latentLen);
+        const condImgLatents = useZerosMode || !initLatents ? zeros : initLatents;
         const sampleText = new Float32Array(latentLen * 2);
         const sampleUncond = new Float32Array(latentLen * 2);
-        sampleText.set(initLatents, latentLen);
+        sampleText.set(condImgLatents, latentLen);
         sampleUncond.set(zeros, latentLen);
 
         const loopStart = performance.now();
@@ -363,7 +385,9 @@ self.onmessage = async (event) => {
             id,
             stage: `${modelTag} step ${k + 1}/${numSteps}${etaText}...`,
             percent: Math.round(((k + 1) / numSteps) * 100),
-            detail: `Guidance ${guidanceScale.toFixed(1)} | Img ${imgGuidance.toFixed(2)} | Threads: ${ort.env.wasm.numThreads}`,
+            detail: useZerosMode
+              ? `${ignoreCanvas ? 'Ignore Canvas' : 'Blank Canvas'} | Guidance ${guidanceScale.toFixed(1)} | Threads: ${ort.env.wasm.numThreads}`
+              : `Guidance ${guidanceScale.toFixed(1)} | Img ${imgGuidance.toFixed(2)} | Threads: ${ort.env.wasm.numThreads}`,
           });
 
           const scaleDiv = Math.sqrt(sFrom * sFrom + 1.0);
@@ -374,8 +398,10 @@ self.onmessage = async (event) => {
           }
 
           const epsText = await runUnetFromMetadata(cachedUnet, sampleText, 8, t, condEmbeds);
-          const epsImg = await runUnetFromMetadata(cachedUnet, sampleText, 8, t, uncondEmbeds);
           const epsUnc = await runUnetFromMetadata(cachedUnet, sampleUncond, 8, t, uncondEmbeds);
+          const epsImg = useZerosMode
+            ? epsUnc
+            : await runUnetFromMetadata(cachedUnet, sampleText, 8, t, uncondEmbeds);
 
           const sUp = Math.min(sTo, Math.sqrt((sTo * sTo * (sFrom * sFrom - sTo * sTo)) / (sFrom * sFrom)));
           const sDown = Math.sqrt(Math.max(0, sTo * sTo - sUp * sUp));
@@ -383,7 +409,9 @@ self.onmessage = async (event) => {
           const stepNoise = sTo > 0 ? randn(latentLen) : null;
 
           for (let i = 0; i < latentLen; i++) {
-            const eps = epsUnc[i] + guidanceScale * (epsText[i] - epsImg[i]) + imgGuidance * (epsImg[i] - epsUnc[i]);
+            const eps = useZerosMode
+              ? epsUnc[i] + guidanceScale * (epsText[i] - epsUnc[i])
+              : epsUnc[i] + guidanceScale * (epsText[i] - epsImg[i]) + imgGuidance * (epsImg[i] - epsUnc[i]);
             lat[i] += eps * dt;
             if (stepNoise) lat[i] += stepNoise[i] * sUp;
           }
@@ -408,6 +436,7 @@ self.onmessage = async (event) => {
           for (let i = 0; i < latentLen; i++) x[i] = s0 * initLatents[i] + n0 * x[i];
         }
 
+        const useScale = manualParams ? Number(textGuidance) * 0.4 : 2.5;
         for (let step = 0; step < timesteps.length; step++) {
           const t = timesteps[step];
           self.postMessage({
@@ -420,7 +449,7 @@ self.onmessage = async (event) => {
           const a_t = ALPHAS_CUMPROD[t];
           const sqrtA = Math.sqrt(a_t);
           const sqrtOneMinusA = Math.sqrt(1.0 - a_t);
-          const eps = await runUnetFromMetadata(cachedUnet, x, 4, t, condEmbeds, 2.5);
+          const eps = await runUnetFromMetadata(cachedUnet, x, 4, t, condEmbeds, useScale);
 
           const scaledT = t * tScale;
           const denom = scaledT * scaledT + sigmaData * sigmaData;
@@ -502,7 +531,7 @@ self.onmessage = async (event) => {
         type: 'done',
         id,
         ok: true,
-        note: `${cfg.label} complete`,
+        note: `${cfg.label} complete${modeNote}`,
         imageData: new ImageData(rgba, size, size),
       });
     } catch (err) {

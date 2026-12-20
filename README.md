@@ -219,7 +219,7 @@ Try uploading your own photos, sketching over them, mixing prompts with differen
 
 ### Feedback & Suggestions
 
-If you run into any bugs, test it on a WebGPU machine, or have ideas for improving models, speed, or features, please feel free to **open an Issue on GitHub** or **reach out directly via your preferred contact method** (My email is [gmail](officialquangsonle@gmail.com))— feedback and contributions are warmly welcome.
+If you run into any bugs, test it on a WebGPU machine, or have ideas for improving models, speed, or features, please feel free to **open an Issue on GitHub** or **reach out directly via your preferred contact method** (My email is [gmail](mailto:officialquangsonle@gmail.com))— feedback and contributions are warmly welcome.
 
 ---
 

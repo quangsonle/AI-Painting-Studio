@@ -17,6 +17,8 @@ const REFS = {
     'delete an item from the background',
     'redraw the canvas with artistic brushstrokes',
     'alter the lighting or season in this photo',
+    'draw a new picture of a subject or scene',
+    'create or generate a brand new illustration from scratch',
   ],
   text: [
     'give me your opinion about this artwork',

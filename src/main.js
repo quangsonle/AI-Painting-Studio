@@ -38,7 +38,8 @@ async function bootstrap() {
 
   const engine = initCanvasEngine(
     document.getElementById('bg-canvas'),
-    document.getElementById('draw-canvas')
+    document.getElementById('draw-canvas'),
+    (isBlank) => promptBarApi?.setCanvasBlank(isBlank)
   );
   renderToolbar(document.getElementById('toolbar'), engine);
 
@@ -267,6 +268,7 @@ async function bootstrap() {
       }
     },
   });
+  promptBarApi.setCanvasBlank(true);
 }
 
 bootstrap();

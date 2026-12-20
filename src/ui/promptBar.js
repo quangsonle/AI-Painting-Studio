@@ -12,6 +12,7 @@ export function renderPromptBar(
   { presets, caps, onRunPrompt, onSaveCustom }
 ) {
   let busy = false;
+  let canvasIsBlank = true;
   let computeMode = caps.hasRealGPU ? 'auto' : 'cpu';
   let selectedVlm = caps.recommended.vlmId;
   let selectedImage = caps.recommended.imageId;
@@ -26,8 +27,8 @@ export function renderPromptBar(
   let savedHandle = null;
 
   const getEffectiveGPU = () => Boolean(caps.hasRealGPU && computeMode !== 'cpu');
-
-  const derivedGuidance = () => (5.0 + strength * 4.5).toFixed(1);
+  const zerosActive = () => Boolean(canvasIsBlank || ignoreCanvas);
+  const derivedGuidance = () => (zerosActive() ? '7.5' : (5.0 + strength * 4.5).toFixed(1));
   const derivedLock = () => Math.max(1.05, 2.0 - strength * 0.95).toFixed(2);
 
   const getModelLabel = (m) =>
@@ -76,17 +77,44 @@ export function renderPromptBar(
   };
 
   const syncControlStates = () => {
+    const z = zerosActive();
+    const summaryEl = container.querySelector('#adv-summary');
+    if (summaryEl) {
+      summaryEl.textContent = canvasIsBlank
+        ? 'Advanced AI Params (Canvas is blank → Auto Text-Only Zeros Active)'
+        : ignoreCanvas
+          ? 'Advanced AI Params (Ignore Canvas Checked → Text-Only Zeros Active)'
+          : 'Advanced AI Params (Canvas has art → Image-Editing Active)';
+    }
+
+    const tgValEl = container.querySelector('#tg-val');
+    const tgEl = container.querySelector('#text-guidance-slider');
+    const ilValEl = container.querySelector('#il-val');
+    const ilEl = container.querySelector('#image-lock-slider');
+    const strValEl = container.querySelector('#strength-val');
+
+    if (strValEl) strValEl.textContent = z ? 'Auto (Text-Only)' : strength.toFixed(2);
+    if (tgValEl && tgEl) {
+      const g = manualParams ? textGuidance.toFixed(1) : derivedGuidance();
+      tgValEl.textContent = g;
+      tgEl.value = g;
+    }
+    if (ilValEl && ilEl) {
+      ilValEl.textContent = z ? '0.00 (off)' : manualParams ? imageLock.toFixed(2) : derivedLock();
+      if (!z && !manualParams) ilEl.value = derivedLock();
+    }
+
     container.querySelectorAll('button, select, input, textarea').forEach((el) => {
       if (el.id === 'btn-run-prompt' || el.id === 'vlm-model-select' || el.id === 'img-model-select') {
         el.disabled = busy || caps.isIOS;
       } else if (el.id === 'compute-select') {
         el.disabled = busy || !caps.hasRealGPU;
       } else if (el.id === 'strength-slider') {
-        el.disabled = busy || manualParams || ignoreCanvas;
+        el.disabled = busy || manualParams || z;
       } else if (el.id === 'text-guidance-slider') {
         el.disabled = busy || !manualParams;
       } else if (el.id === 'image-lock-slider') {
-        el.disabled = busy || !manualParams || ignoreCanvas;
+        el.disabled = busy || !manualParams || z;
       } else {
         el.disabled = busy;
       }
@@ -100,9 +128,6 @@ export function renderPromptBar(
       promptOverride !== null
         ? promptOverride
         : container.querySelector('#custom-prompt')?.value ?? localStorage.getItem('ai_paint_draft_prompt_v1') ?? '';
-
-    const dispGuidance = manualParams ? textGuidance.toFixed(1) : derivedGuidance();
-    const dispLock = ignoreCanvas ? '0.00 (off)' : manualParams ? imageLock.toFixed(2) : derivedLock();
 
     container.innerHTML = `
       <div class="preset-chips">
@@ -201,7 +226,7 @@ export function renderPromptBar(
       </div>
 
       <details class="adv-drawer" ${advOpen ? 'open' : ''}>
-        <summary>Advanced AI Params (Blank canvases automatically use text-only zeros mode)</summary>
+        <summary id="adv-summary"></summary>
         <div class="adv-grid">
           <label class="adv-check">
             <input type="checkbox" id="chk-ignore-canvas" ${ignoreCanvas ? 'checked' : ''} />
@@ -213,11 +238,11 @@ export function renderPromptBar(
           </label>
           <div class="adv-sliders">
             <label class="strength-ctrl">
-              <span>Text Guidance: <strong id="tg-val">${dispGuidance}</strong></span>
+              <span>Text Guidance: <strong id="tg-val">7.5</strong></span>
               <input id="text-guidance-slider" type="range" min="1.5" max="12.0" step="0.5" value="${manualParams ? textGuidance : derivedGuidance()}" />
             </label>
             <label class="strength-ctrl">
-              <span>Image Lock: <strong id="il-val">${dispLock}</strong></span>
+              <span>Image Lock: <strong id="il-val">1.48</strong></span>
               <input id="image-lock-slider" type="range" min="1.00" max="2.00" step="0.05" value="${manualParams ? imageLock : derivedLock()}" />
             </label>
           </div>
@@ -316,30 +341,17 @@ export function renderPromptBar(
     });
 
     const strEl = container.querySelector('#strength-slider');
-    const strVal = container.querySelector('#strength-val');
     const tgEl = container.querySelector('#text-guidance-slider');
-    const tgVal = container.querySelector('#tg-val');
     const ilEl = container.querySelector('#image-lock-slider');
-    const ilVal = container.querySelector('#il-val');
 
     strEl.addEventListener('input', (e) => {
       strength = Number(e.target.value);
-      strVal.textContent = strength.toFixed(2);
-      if (!manualParams) {
-        const g = derivedGuidance();
-        const l = derivedLock();
-        tgEl.value = g;
-        tgVal.textContent = g;
-        if (!ignoreCanvas) {
-          ilEl.value = l;
-          ilVal.textContent = l;
-        }
-      }
+      syncControlStates();
     });
 
     container.querySelector('#chk-ignore-canvas').addEventListener('change', (e) => {
       ignoreCanvas = e.target.checked;
-      render(list);
+      syncControlStates();
     });
 
     container.querySelector('#chk-manual-params').addEventListener('change', (e) => {
@@ -348,17 +360,17 @@ export function renderPromptBar(
         textGuidance = Number(tgEl.value);
         imageLock = Number(ilEl.value);
       }
-      render(list);
+      syncControlStates();
     });
 
     tgEl.addEventListener('input', (e) => {
       textGuidance = Number(e.target.value);
-      tgVal.textContent = textGuidance.toFixed(1);
+      syncControlStates();
     });
 
     ilEl.addEventListener('input', (e) => {
       imageLock = Number(e.target.value);
-      ilVal.textContent = imageLock.toFixed(2);
+      syncControlStates();
     });
 
     container.querySelectorAll('.chip').forEach((btn) => {
@@ -396,6 +408,10 @@ export function renderPromptBar(
 
   return {
     refresh: render,
+    setCanvasBlank: (val) => {
+      canvasIsBlank = Boolean(val);
+      syncControlStates();
+    },
     getSelections: () => ({
       vlmId: selectedVlm,
       imageId: selectedImage,

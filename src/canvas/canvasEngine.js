@@ -1,6 +1,6 @@
 import { exportCanvasPack } from './imageUtils.js';
 
-export function initCanvasEngine(bgCanvas, drawCanvas) {
+export function initCanvasEngine(bgCanvas, drawCanvas, onBlankChange = null) {
   const bgCtx = bgCanvas.getContext('2d');
   const drawCtx = drawCanvas.getContext('2d', { willReadFrequently: true });
 
@@ -11,7 +11,7 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
     tool: 'brush',
     color: '#1f2937',
     size: 6,
-    fitMode: 'fill', // 'fill' = sharpest 512x512 native crop; 'fit' = full photo + mirror-pad AI
+    fitMode: 'fill',
     bgImage: null,
     bgUrl: null,
     photoRect: null,
@@ -19,6 +19,19 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
     history: [drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height)],
     historyIdx: 0,
   };
+
+  function checkIsBlank() {
+    if (state.bgImage) return false;
+    const data = drawCtx.getImageData(0, 0, drawCanvas.width, drawCanvas.height).data;
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] > 15) return false;
+    }
+    return true;
+  }
+
+  function notifyBlank() {
+    onBlankChange?.(checkIsBlank());
+  }
 
   function drawBackground() {
     const cw = bgCanvas.width;
@@ -89,6 +102,7 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
     state.drawing = false;
     drawCtx.closePath();
     pushSnapshot();
+    notifyBlank();
   };
   drawCanvas.addEventListener('pointerup', endStroke);
   drawCanvas.addEventListener('pointercancel', endStroke);
@@ -118,12 +132,14 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
       if (state.historyIdx > 0) {
         state.historyIdx -= 1;
         drawCtx.putImageData(state.history[state.historyIdx], 0, 0);
+        notifyBlank();
       }
     },
     redo: () => {
       if (state.historyIdx < state.history.length - 1) {
         state.historyIdx += 1;
         drawCtx.putImageData(state.history[state.historyIdx], 0, 0);
+        notifyBlank();
       }
     },
     clearAll: () => {
@@ -136,6 +152,7 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
       drawBackground();
       drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
       pushSnapshot();
+      notifyBlank();
     },
     loadBackgroundImage: (file) => {
       if (state.bgUrl) URL.revokeObjectURL(state.bgUrl);
@@ -145,6 +162,7 @@ export function initCanvasEngine(bgCanvas, drawCanvas) {
       img.onload = () => {
         state.bgImage = img;
         drawBackground();
+        notifyBlank();
       };
       img.src = url;
     },

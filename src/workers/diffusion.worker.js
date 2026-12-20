@@ -21,7 +21,7 @@ async function getOrt(useWebGPU, ortWasmPath) {
     ? Math.max(1, Math.min(6, (navigator.hardwareConcurrency || 2) - 1))
     : 1;
   if (want === 'webgpu') {
-    const ver = ort.env.versions?.common;
+    const ver = typeof __ORT_VERSION__ !== 'undefined' ? __ORT_VERSION__ : ort.env.versions?.web;
     ort.env.wasm.wasmPaths = ver
       ? `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ver}/dist/`
       : ortWasmPath;
@@ -67,8 +67,13 @@ async function getBytesFromLocalOrUrl(localFile, url, label, id, skipCache = fal
     if (hit) return new Uint8Array(await hit.arrayBuffer());
   }
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed loading ${label} (${res.status})`);
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (netErr) {
+    throw new Error(`Network error fetching ${label}. Check your connection and open in a standard browser (not an in-app browser like LinkedIn).`);
+  }
+  if (!res.ok) throw new Error(`Failed loading ${label} (HTTP ${res.status})`);
 
   const total = Number(res.headers.get('content-length')) || 0;
   const reader = res.body.getReader();
@@ -91,9 +96,10 @@ async function getBytesFromLocalOrUrl(localFile, url, label, id, skipCache = fal
 
   const bytes = new Uint8Array(loaded);
   let offset = 0;
-  for (const c of chunks) {
-    bytes.set(c, offset);
-    offset += c.byteLength;
+  for (let i = 0; i < chunks.length; i++) {
+    bytes.set(chunks[i], offset);
+    offset += chunks[i].byteLength;
+    chunks[i] = null;
   }
   if (!skipCache && cache) {
     try {

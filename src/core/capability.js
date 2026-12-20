@@ -1,8 +1,14 @@
 import { MODEL_CONFIG } from '../config/models.config.js';
 
 export async function detectCapabilities() {
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isMobile = isIOS || /Android|Mobi/i.test(ua);
+
   let adapter = null;
-  if (navigator.gpu) {
+  if (navigator.gpu && !isIOS) {
     try {
       adapter = await navigator.gpu.requestAdapter();
     } catch {
@@ -11,7 +17,7 @@ export async function detectCapabilities() {
   }
 
   const isFallback = Boolean(adapter?.info?.isFallbackAdapter ?? adapter?.isFallbackAdapter);
-  const hasRealGPU = Boolean(adapter && !isFallback);
+  const hasRealGPU = Boolean(adapter && !isFallback && !isIOS);
   const hasFP16 = Boolean(adapter?.features?.has('shader-f16'));
   const maxBufferMB = adapter?.limits?.maxBufferSize
     ? Math.floor(adapter.limits.maxBufferSize / (1024 * 1024))
@@ -67,15 +73,26 @@ export async function detectCapabilities() {
   }
 
   const tier = hasRealGPU && hasFP16 ? 'A' : hasRealGPU ? 'B' : 'C';
+  let warning = null;
+  if (isIOS) {
+    warning =
+      'iOS devices limit browser tab memory to ~1.5–2 GB, so large diffusion models (~1.3 GB) cause iOS to reload the tab. Text Review (~490 MB) works better, and a desktop browser (Chrome/Edge/Firefox) is recommended for full image editing.';
+  } else if (isMobile) {
+    warning =
+      'Mobile browser detected: keep this tab open in the foreground during AI runs, and avoid opening from in-app browsers (like LinkedIn) on large model downloads.';
+  } else if (tier === 'C') {
+    warning =
+      'Standard CPU Mode detected. The strongest CPU-compatible models are selected by default; greyed-out models require graphics hardware (GPU).';
+  }
+
   const estimates = {
-    A: { label: 'Graphics Acceleration Active (Fast)', styleSec: '2–6s', vlmSec: '2–8s', warning: null },
-    B: { label: 'Basic Graphics Acceleration', styleSec: '4–12s', vlmSec: '5–15s', warning: null },
+    A: { label: 'Graphics Acceleration Active (Fast)', styleSec: '2–6s', vlmSec: '2–8s', warning },
+    B: { label: 'Basic Graphics Acceleration', styleSec: '4–12s', vlmSec: '5–15s', warning },
     C: {
-      label: 'Standard CPU Mode',
-      styleSec: '1–3 min (Diffusion)',
+      label: isIOS ? 'iOS Mobile Browser (Memory Restricted)' : 'Standard CPU Mode',
+      styleSec: isIOS ? 'Desktop recommended' : '1–3 min (Diffusion)',
       vlmSec: '20–60s',
-      warning:
-        'Standard CPU Mode detected. The strongest CPU-compatible models are selected by default; greyed-out models require graphics hardware (GPU).',
+      warning,
     },
   }[tier];
 
@@ -84,12 +101,16 @@ export async function detectCapabilities() {
       ? 'chrome_nano'
       : tier === 'A' && maxBufferMB >= 1024
         ? 'qwen3_2b'
-        : 'smolvlm_500m',
+        : isIOS
+          ? 'fastvlm_05b'
+          : 'smolvlm_500m',
     imageId: hasServerImageModel || mbHfReady ? 'diff_magicbrush_int8' : 'diff_lcm_starter_img2img',
   };
 
   return {
     tier,
+    isIOS,
+    isMobile,
     hasRealGPU,
     hasFP16,
     maxBufferMB,

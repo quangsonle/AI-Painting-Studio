@@ -48,13 +48,13 @@ export function renderPromptBar(
 
   const isVlmDisabled = (m) =>
     (m.requiresChromeAI && !caps.chromeNanoAvailable) || (m.requiresGPU && !caps.hasRealGPU);
-  const isImageDisabled = (m) => m.requiresGPU && !caps.hasRealGPU;
+  const isImageDisabled = (m) => (m.requiresGPU && !caps.hasRealGPU) || (caps.isIOS && m.sizeMB > 550);
 
   const render = (list, promptOverride = null) => {
     const prevText =
       promptOverride !== null
         ? promptOverride
-        : container.querySelector('#custom-prompt')?.value || '';
+        : container.querySelector('#custom-prompt')?.value ?? localStorage.getItem('ai_paint_draft_prompt_v1') ?? '';
 
     container.innerHTML = `
       <div class="preset-chips">
@@ -95,7 +95,7 @@ export function renderPromptBar(
               .map((m) => {
                 const disabled = isImageDisabled(m);
                 const rec = m.id === caps.recommended.imageId ? ' ★ Recommended' : '';
-                const tag = m.requiresGPU && !caps.hasRealGPU ? ' [Requires GPU]' : '';
+                const tag = m.requiresGPU && !caps.hasRealGPU ? ' [Requires GPU]' : caps.isIOS && m.sizeMB > 550 ? ' [Exceeds iOS Tab RAM]' : '';
                 return `<option value="${m.id}" ${selectedImage === m.id ? 'selected' : ''} ${
                   disabled ? 'disabled' : ''
                 }>${getModelLabel(m)}${rec}${tag}</option>`;
@@ -149,7 +149,7 @@ export function renderPromptBar(
     const input = container.querySelector('#custom-prompt');
     input.value = prevText;
     const autoResize = () => { input.style.height = 'auto'; input.style.height = `${Math.max(54, input.scrollHeight)}px`; };
-    input.addEventListener('input', autoResize);
+    input.addEventListener('input', () => { localStorage.setItem('ai_paint_draft_prompt_v1', input.value); autoResize(); });
     autoResize();
 
     container.querySelector('#vlm-model-select').addEventListener('change', (e) => {

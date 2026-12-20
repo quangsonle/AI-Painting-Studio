@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-paint-shell-v9';
+const CACHE_NAME = 'ai-paint-shell-v10';
 
 self.addEventListener('install', () => {
   self.skipWaiting();

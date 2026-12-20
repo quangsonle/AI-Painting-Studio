@@ -91,7 +91,10 @@ function localImageModelPlugin() {
   };
 }
 
+const ortPkg = JSON.parse(fs.readFileSync(path.resolve("node_modules/onnxruntime-web/package.json"), "utf8"));
+
 export default defineConfig({
+  define: { __ORT_VERSION__: JSON.stringify(ortPkg.version) },
   base,
   worker: { format: 'es' },
   assetsInclude: ['**/*.onnx'],

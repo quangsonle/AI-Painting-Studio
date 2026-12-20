@@ -7,7 +7,7 @@ import { detectCapabilities } from './core/capability.js';
 import { getAllPresets, saveCustomPreset } from './core/storage.js';
 import { initCanvasEngine } from './canvas/canvasEngine.js';
 import { cropImageData } from './canvas/imageUtils.js';
-import { checkPromptAndImage, cancelGatekeeper } from './ai/gatekeeperClient.js';
+import { checkPromptAndImage, cancelGatekeeper, releaseGatekeeper } from './ai/gatekeeperClient.js';
 import { runVlmReview, cancelVlm } from './ai/vlmClient.js';
 import { runDiffusionPaint, cancelDiffusion } from './ai/diffusionClient.js';
 import { renderToolbar } from './ui/toolbar.js';
@@ -55,7 +55,7 @@ async function bootstrap() {
   });
 
   async function runTextVlm(promptText, snap) {
-    const { vlmId } = promptBarApi.getSelections();
+    const { vlmId, effectiveGPU } = promptBarApi.getSelections();
     const vlmMeta = MODEL_CONFIG.vlmModels.find((m) => m.id === vlmId);
     if (!(await confirmLargeDownloadIfUncached(vlmMeta))) return;
 
@@ -66,7 +66,7 @@ async function bootstrap() {
       imageData: snap.cleanImageData,
       canvas: snap.cleanCanvas,
       vlmId,
-      hasRealGPU: caps.hasRealGPU,
+      hasRealGPU: effectiveGPU,
       hasFP16: caps.hasFP16,
       onProgress: (p) => progress.update(p),
       onToken: (t) => {
@@ -81,7 +81,7 @@ async function bootstrap() {
   }
 
   async function runImageGenerator(promptText, snap) {
-    const { vlmId, imageId, strength, localFiles } = promptBarApi.getSelections();
+    const { vlmId, imageId, strength, effectiveGPU, localFiles } = promptBarApi.getSelections();
     const imgMeta = MODEL_CONFIG.imageModels.find((m) => m.id === imageId) || MODEL_CONFIG.imageModels[2];
     const isLocalDisk = Boolean(localFiles) || (imgMeta.id === 'diff_magicbrush_int8' && caps.hasServerImageModel);
 
@@ -97,7 +97,7 @@ async function bootstrap() {
         strength,
         localFiles,
         hasServerImageModel: caps.hasServerImageModel,
-        hasRealGPU: caps.hasRealGPU,
+        hasRealGPU: effectiveGPU,
         onProgress: (p) => progress.update(p),
       });
       progress.stop();
@@ -126,7 +126,7 @@ async function bootstrap() {
       imageData: snap.cleanImageData,
       canvas: snap.cleanCanvas,
       vlmId: safeVlmId,
-      hasRealGPU: caps.hasRealGPU,
+      hasRealGPU: effectiveGPU,
       hasFP16: caps.hasFP16,
       onProgress: (p) => progress.update(p),
     });
@@ -145,7 +145,7 @@ async function bootstrap() {
       diffusionId: imgMeta.id,
       prompt: `${promptText}, ${subject}, detailed artwork`,
       hasServerImageModel: caps.hasServerImageModel,
-      hasRealGPU: caps.hasRealGPU,
+      hasRealGPU: effectiveGPU,
       onProgress: (p) => progress.update(p),
     });
     progress.stop();
@@ -161,6 +161,14 @@ async function bootstrap() {
   }
 
   async function handleAction(mode, promptText) {
+    if (caps.isIOS) {
+      results.showMessage(
+        'Local AI models exceed iOS browser tab memory limits (~1.5–2 GB), causing iOS to reload the tab. Please open this link on a desktop browser (Chrome, Edge, or Firefox).',
+        true
+      );
+      return;
+    }
+
     promptBarApi.setBusy(true);
     activeMode = 'gatekeeper';
     progress.start(mode === 'auto' ? 'Smart Auto classifying request...' : 'Checking safety...');
@@ -170,6 +178,9 @@ async function bootstrap() {
         needRoute: mode === 'auto',
         onProgress: (p) => progress.update(p),
       });
+      // Immediately free gatekeeper WASM heap (~300-450 MB) before loading VLM or MagicBrush
+      releaseGatekeeper();
+
       if (!gate.ok) {
         progress.stop();
         results.showMessage(gate.reason, true);
@@ -189,6 +200,7 @@ async function bootstrap() {
       if (resolvedMode === 'image') await runImageGenerator(promptText, snap);
       else await runTextVlm(promptText, snap);
     } finally {
+      releaseGatekeeper();
       activeMode = null;
       progress.stop();
       promptBarApi.setBusy(false);
@@ -200,6 +212,13 @@ async function bootstrap() {
     caps,
     onRunPrompt: (mode, text) => handleAction(mode, text),
     onSaveCustom: async (mode, text, refreshFn) => {
+      if (caps.isIOS) {
+        const label = window.prompt('Name this preset button:', text.trim());
+        if (!label) return;
+        saveCustomPreset({ label, mode: mode === 'auto' ? 'text' : mode, prompt: text });
+        refreshFn(getAllPresets());
+        return;
+      }
       activeMode = 'gatekeeper';
       progress.start('Checking preset...');
       try {
@@ -217,6 +236,7 @@ async function bootstrap() {
         saveCustomPreset({ label, mode: saveMode, prompt: text });
         refreshFn(getAllPresets());
       } finally {
+        releaseGatekeeper();
         activeMode = null;
         progress.stop();
       }

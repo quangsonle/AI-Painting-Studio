@@ -24,7 +24,7 @@ export async function detectCapabilities() {
     : 0;
 
   let chromeNanoAvailable = false;
-  if (typeof globalThis.LanguageModel !== 'undefined') {
+  if (!isIOS && typeof globalThis.LanguageModel !== 'undefined') {
     try {
       const avail = await globalThis.LanguageModel.availability({
         expectedInputs: [{ type: 'image' }, { type: 'text', languages: ['en'] }],
@@ -60,7 +60,7 @@ export async function detectCapabilities() {
 
   const ramGB = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
   const cores = navigator.hardwareConcurrency || 1;
-  const wasmThreads = self.crossOriginIsolated ? Math.min(cores, 4) : 1;
+  const wasmThreads = self.crossOriginIsolated ? Math.min(cores, 6) : 1;
 
   let storageFreeMB = null;
   if (navigator.storage?.estimate) {
@@ -76,10 +76,10 @@ export async function detectCapabilities() {
   let warning = null;
   if (isIOS) {
     warning =
-      'iOS devices limit browser tab memory to ~1.5–2 GB, so large diffusion models (~1.3 GB) cause iOS to reload the tab. Text Review (~490 MB) works better, and a desktop browser (Chrome/Edge/Firefox) is recommended for full image editing.';
+      'Local AI models exceed iOS browser tab memory limits (~1.5–2 GB), which causes Chrome and Safari on iOS to reload the page. Drawing, uploading, and saving still work here — open on a desktop browser (Chrome, Edge, or Firefox) to run AI.';
   } else if (isMobile) {
     warning =
-      'Mobile browser detected: keep this tab open in the foreground during AI runs, and avoid opening from in-app browsers (like LinkedIn) on large model downloads.';
+      'Mobile browser detected: keep this tab active in the foreground and avoid in-app browsers (such as LinkedIn). Desktop is recommended for reliable model loading.';
   } else if (tier === 'C') {
     warning =
       'Standard CPU Mode detected. The strongest CPU-compatible models are selected by default; greyed-out models require graphics hardware (GPU).';
@@ -89,9 +89,9 @@ export async function detectCapabilities() {
     A: { label: 'Graphics Acceleration Active (Fast)', styleSec: '2–6s', vlmSec: '2–8s', warning },
     B: { label: 'Basic Graphics Acceleration', styleSec: '4–12s', vlmSec: '5–15s', warning },
     C: {
-      label: isIOS ? 'iOS Mobile Browser (Memory Restricted)' : 'Standard CPU Mode',
-      styleSec: isIOS ? 'Desktop recommended' : '1–3 min (Diffusion)',
-      vlmSec: '20–60s',
+      label: isIOS ? 'iOS Browser (AI Disabled — RAM Limit)' : `Standard CPU Mode (${wasmThreads} thread${wasmThreads > 1 ? 's' : ''})`,
+      styleSec: isIOS ? 'Desktop required' : '1–3 min (Diffusion)',
+      vlmSec: isIOS ? 'Desktop required' : '20–60s',
       warning,
     },
   }[tier];
@@ -101,9 +101,7 @@ export async function detectCapabilities() {
       ? 'chrome_nano'
       : tier === 'A' && maxBufferMB >= 1024
         ? 'qwen3_2b'
-        : isIOS
-          ? 'fastvlm_05b'
-          : 'smolvlm_500m',
+        : 'smolvlm_500m',
     imageId: hasServerImageModel || mbHfReady ? 'diff_magicbrush_int8' : 'diff_lcm_starter_img2img',
   };
 

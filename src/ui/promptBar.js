@@ -12,6 +12,7 @@ export function renderPromptBar(
   { presets, caps, onRunPrompt, onSaveCustom }
 ) {
   let busy = false;
+  let computeMode = caps.hasRealGPU ? 'auto' : 'cpu';
   let selectedVlm = caps.recommended.vlmId;
   let selectedImage = caps.recommended.imageId;
   let selectedMode = 'auto';
@@ -19,6 +20,8 @@ export function renderPromptBar(
   let localModelFiles = null;
   let localFolderName = null;
   let savedHandle = null;
+
+  const getEffectiveGPU = () => Boolean(caps.hasRealGPU && computeMode !== 'cpu');
 
   const getModelLabel = (m) =>
     m.id === 'diff_magicbrush_int8' && caps.serverModelName
@@ -37,7 +40,7 @@ export function renderPromptBar(
     return 'Source: Hugging Face Hub (cached after 1st run)';
   };
 
-  if (!caps.hasServerImageModel) {
+  if (!caps.hasServerImageModel && !caps.isIOS) {
     loadSavedDirectoryHandle().then((h) => {
       if (h) {
         savedHandle = h;
@@ -47,10 +50,26 @@ export function renderPromptBar(
   }
 
   const isVlmDisabled = (m) =>
-    (m.requiresChromeAI && !caps.chromeNanoAvailable) || (m.requiresGPU && !caps.hasRealGPU);
-  const isImageDisabled = (m) => (m.requiresGPU && !caps.hasRealGPU) || (caps.isIOS && m.sizeMB > 550);
+    caps.isIOS ||
+    (m.requiresChromeAI && !caps.chromeNanoAvailable) ||
+    (m.requiresGPU && !getEffectiveGPU());
+
+  const isImageDisabled = (m) =>
+    caps.isIOS || (m.requiresGPU && !getEffectiveGPU());
+
+  const ensureValidSelections = () => {
+    const vObj = MODEL_CONFIG.vlmModels.find((m) => m.id === selectedVlm);
+    if (vObj && isVlmDisabled(vObj) && !caps.isIOS) {
+      selectedVlm = caps.chromeNanoAvailable ? 'chrome_nano' : 'smolvlm_500m';
+    }
+    const iObj = MODEL_CONFIG.imageModels.find((m) => m.id === selectedImage);
+    if (iObj && isImageDisabled(iObj) && !caps.isIOS) {
+      selectedImage = caps.hasServerImageModel || caps.mbHfReady ? 'diff_magicbrush_int8' : 'diff_lcm_starter_img2img';
+    }
+  };
 
   const render = (list, promptOverride = null) => {
+    ensureValidSelections();
     const prevText =
       promptOverride !== null
         ? promptOverride
@@ -70,16 +89,18 @@ export function renderPromptBar(
       <div class="model-selectors">
         <label class="model-pick">
           <span>VLM Model (Strongest → Fastest):</span>
-          <select id="vlm-model-select">
+          <select id="vlm-model-select" ${caps.isIOS ? 'disabled' : ''}>
             ${MODEL_CONFIG.vlmModels
               .map((m) => {
                 const disabled = isVlmDisabled(m);
-                const rec = m.id === caps.recommended.vlmId ? ' ★ Recommended' : '';
-                const tag = m.requiresChromeAI && !caps.chromeNanoAvailable
-                  ? ' [Unsupported by Browser]'
-                  : m.requiresGPU && !caps.hasRealGPU
-                    ? ' [Requires GPU]'
-                    : '';
+                const rec = !caps.isIOS && m.id === caps.recommended.vlmId ? ' ★ Recommended' : '';
+                const tag = caps.isIOS
+                  ? ' [Desktop Required]'
+                  : m.requiresChromeAI && !caps.chromeNanoAvailable
+                    ? ' [Unsupported by Browser]'
+                    : m.requiresGPU && !getEffectiveGPU()
+                      ? ' [Requires GPU]'
+                      : '';
                 return `<option value="${m.id}" ${selectedVlm === m.id ? 'selected' : ''} ${
                   disabled ? 'disabled' : ''
                 }>${m.label}${rec}${tag}</option>`;
@@ -90,12 +111,16 @@ export function renderPromptBar(
 
         <div class="model-pick">
           <span>Image Generator Model (Strongest → Fastest):</span>
-          <select id="img-model-select">
+          <select id="img-model-select" ${caps.isIOS ? 'disabled' : ''}>
             ${MODEL_CONFIG.imageModels
               .map((m) => {
                 const disabled = isImageDisabled(m);
-                const rec = m.id === caps.recommended.imageId ? ' ★ Recommended' : '';
-                const tag = m.requiresGPU && !caps.hasRealGPU ? ' [Requires GPU]' : caps.isIOS && m.sizeMB > 550 ? ' [Exceeds iOS Tab RAM]' : '';
+                const rec = !caps.isIOS && m.id === caps.recommended.imageId ? ' ★ Recommended' : '';
+                const tag = caps.isIOS
+                  ? ' [Desktop Required]'
+                  : m.requiresGPU && !getEffectiveGPU()
+                    ? ' [Requires GPU]'
+                    : '';
                 return `<option value="${m.id}" ${selectedImage === m.id ? 'selected' : ''} ${
                   disabled ? 'disabled' : ''
                 }>${getModelLabel(m)}${rec}${tag}</option>`;
@@ -103,9 +128,9 @@ export function renderPromptBar(
               .join('')}
           </select>
           <div class="local-folder-row">
-            <span id="img-source-status" class="local-folder-status">${getSourceStatus()}</span>
+            <span id="img-source-status" class="local-folder-status">${caps.isIOS ? 'Local AI disabled on iOS (tab memory limit)' : getSourceStatus()}</span>
             ${
-              selectedImage === 'diff_magicbrush_int8'
+              !caps.isIOS && selectedImage === 'diff_magicbrush_int8'
                 ? `
                   ${savedHandle && !localModelFiles ? `<button type="button" id="btn-reconnect-dir">Reconnect "${savedHandle.name}"</button>` : ''}
                   <label class="action-btn" id="lbl-browse-dir">
@@ -133,6 +158,13 @@ export function renderPromptBar(
           <input type="radio" name="ai-mode" value="image" ${selectedMode === 'image' ? 'checked' : ''} />
           <span>Paint / Generate Image</span>
         </label>
+        <label class="strength-ctrl" title="Switch to Force CPU if WebGPU fails or CDN is blocked">
+          <span>Compute:</span>
+          <select id="compute-select" ${!caps.hasRealGPU ? 'disabled' : ''}>
+            <option value="auto" ${computeMode === 'auto' ? 'selected' : ''}>${caps.hasRealGPU ? 'Auto (GPU)' : 'CPU Only'}</option>
+            <option value="cpu" ${computeMode === 'cpu' ? 'selected' : ''}>Force CPU</option>
+          </select>
+        </label>
         <label class="strength-ctrl" title="Controls how strongly the prompt changes your picture">
           <span>Edit Strength: <strong id="strength-val">${strength.toFixed(2)}</strong></span>
           <input id="strength-slider" type="range" min="0.15" max="1.00" step="0.05" value="${strength}" />
@@ -141,15 +173,23 @@ export function renderPromptBar(
 
       <div class="custom-row">
         <textarea id="custom-prompt" rows="2" placeholder="Click a preset above to load it here, or type your own prompt..."></textarea>
-        <button id="btn-run-prompt" class="btn-run-main">Run AI</button>
+        <button id="btn-run-prompt" class="btn-run-main" ${caps.isIOS ? 'disabled' : ''}>
+          ${caps.isIOS ? 'Desktop Required for AI' : 'Run AI'}
+        </button>
         <button id="btn-save-prompt">Save Preset</button>
       </div>
     `;
 
     const input = container.querySelector('#custom-prompt');
     input.value = prevText;
-    const autoResize = () => { input.style.height = 'auto'; input.style.height = `${Math.max(54, input.scrollHeight)}px`; };
-    input.addEventListener('input', () => { localStorage.setItem('ai_paint_draft_prompt_v1', input.value); autoResize(); });
+    const autoResize = () => {
+      input.style.height = 'auto';
+      input.style.height = `${Math.max(54, input.scrollHeight)}px`;
+    };
+    input.addEventListener('input', () => {
+      localStorage.setItem('ai_paint_draft_prompt_v1', input.value);
+      autoResize();
+    });
     autoResize();
 
     container.querySelector('#vlm-model-select').addEventListener('change', (e) => {
@@ -157,9 +197,11 @@ export function renderPromptBar(
     });
     container.querySelector('#img-model-select').addEventListener('change', (e) => {
       selectedImage = e.target.value;
-      if (selectedImage !== 'diff_magicbrush_int8') {
-        localModelFiles = null;
-      }
+      if (selectedImage !== 'diff_magicbrush_int8') localModelFiles = null;
+      render(list);
+    });
+    container.querySelector('#compute-select').addEventListener('change', (e) => {
+      computeMode = e.target.value;
       render(list);
     });
 
@@ -227,13 +269,13 @@ export function renderPromptBar(
       strVal.textContent = strength.toFixed(2);
     });
 
-    // Load preset into textarea ONLY — do NOT auto-run
     container.querySelectorAll('.chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (busy) return;
         const preset = list.find((p) => p.id === btn.dataset.id);
         if (!preset) return;
         selectedMode = preset.mode;
+        localStorage.setItem('ai_paint_draft_prompt_v1', preset.prompt);
         render(list, preset.prompt);
         container.querySelector('#custom-prompt')?.focus();
       });
@@ -249,7 +291,7 @@ export function renderPromptBar(
     });
 
     container.querySelector('#btn-run-prompt').addEventListener('click', () => {
-      if (!busy) onRunPrompt(selectedMode, input.value);
+      if (!busy && !caps.isIOS) onRunPrompt(selectedMode, input.value);
     });
     container.querySelector('#btn-save-prompt').addEventListener('click', () => {
       if (!busy) onSaveCustom(selectedMode, input.value, render);
@@ -265,12 +307,19 @@ export function renderPromptBar(
       imageId: selectedImage,
       mode: selectedMode,
       strength,
+      effectiveGPU: getEffectiveGPU(),
       localFiles: selectedImage === 'diff_magicbrush_int8' ? localModelFiles : null,
     }),
     setBusy: (state) => {
       busy = state;
       container.querySelectorAll('button, select, input, textarea').forEach((el) => {
-        el.disabled = state;
+        if (el.id === 'btn-run-prompt' || el.id === 'vlm-model-select' || el.id === 'img-model-select') {
+          el.disabled = state || caps.isIOS;
+        } else if (el.id === 'compute-select') {
+          el.disabled = state || !caps.hasRealGPU;
+        } else {
+          el.disabled = state;
+        }
       });
     },
   };

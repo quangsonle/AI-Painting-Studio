@@ -41,6 +41,8 @@ Using the tool is straightforward:
 5. **Save or manage files:**
    - Use **Save Drawing**, **Download Generated Image**, **Copy Text**, or **Save Result Card (PNG)**.
    - Expand **Manage Downloaded AI Models (Inspect / Free Storage)** at any time to inspect cached browser weights and delete unused/incompatible models.
+6. **Tips:** MagicBrush is Text+Image=New Image while DreamShaper is Text->New Image, So if you want to create images from prompts, DreamShaper is better. But if you want to adjust image from prompts, MagicBrush should be picked because DreamShaper will interpret your original image to text first.
+   
 
 ---
 

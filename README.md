@@ -138,7 +138,7 @@ ai-paint-studio/
 2. **WebGPU paths are untested:**
    We do not have a WebGPU environment available for testing, so GPU-only models (`Qwen2.5-VL 3B`, `Qwen3-VL 2B`, `SmolVLM 2B`, `DreamShaper 8 LCM`, `SDXS-512 DreamShaper`) and WebGPU acceleration for `MagicBrush` have not been visually verified and may behave differently or require adjustments on real GPUs (and non-JSPI WebGPU browsers).
 3. **Mobile browser tab limitation:**
-   It can run on a phone, **but you must keep the browser tab open and active in the foreground**. Leaving the tab or switching apps on mobile usually pauses or suspends background execution (and mobile devices have tighter RAM and cache quotas). On laptops/desktops, background tabs generally continue running.
+   It can not run on a phone. The page can be loaded but `MagicBrush` does not have enough resources. 
 4. **Model era and size trade-offs:**
    `MagicBrush` (SD 1.5 architecture) and `SmolVLM 500M` are constrained by 32-bit browser `wasm32` memory limits (~2–4 GiB per tab). Small VLMs can misread rough sketches or give quirky interpretations, and diffusion edits can occasionally over-smooth or misinterpret strong style prompts at `Edit Strength = 1.00`.
 5. **Safety classifier scope:**

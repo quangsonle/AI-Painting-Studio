@@ -179,6 +179,15 @@ Below are real outputs captured directly from the live browser interface. Try ad
 - **Edit Strength:** `1.00`
 - **What happened:** Generated a clean, soft illustrated house with a small cottage, green trees, grass, and a blue river/pond on the right against light clouds.
 
+### Drawing From a Blank Canvas — LCM DreamShaper Comparison
+![Peaceful House with LCM DreamShaper](./gallery/house_dreamshaper.png)
+
+- **Input:** Blank white canvas (nothing uploaded or drawn).
+- **Mode / Model:** `Smart Auto` — `LCM DreamShaper v7 INT8 (8-Step Img2Img, ~1.24 GB)`.
+- **Prompt:** `draw a picture of a peaceful house near a river with nature around`
+- **Edit Strength:** `Auto (Text-Only, picked 1.00)` *(automatically used on a blank canvas)*.
+- **What happened:** Generated a full-frame illustration of a wooden cabin surrounded by lush trees, wildflowers, distant mountains, and a rocky river flowing across the foreground—with none of the empty white margins seen in `house.png`. **Comparison:** `LCM DreamShaper v7` is noticeably better when drawing from a **blank canvas** because it excels at pure text-to-image generation, whereas `MagicBrush` is recommended when **editing or adjusting an existing photo or sketch** from a prompt.
+
 ### Restyling a Town into Traditional Chinese Architecture
 ![Chinese Town Style Result](./gallery/chinese_style.png)
 
